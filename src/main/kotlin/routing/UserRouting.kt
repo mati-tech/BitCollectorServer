@@ -2,6 +2,7 @@ package com.mati.routing
 
 import com.mati.model.ApiResponse
 import com.mati.model.User
+import com.mati.model.toPublicResponse
 import com.mati.model.UserLoginRequest
 import com.mati.respos.UserIntRepos
 import com.mati.utils.JwtConfig
@@ -15,76 +16,58 @@ import io.ktor.server.response.*
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 
 fun Application.configureUserRouting(repository: UserIntRepos) {
+    val passwordEncoder = BCryptPasswordEncoder()
+
     routing {
-        val passwordEncoder = BCryptPasswordEncoder()
-        // Login route outside the /users block
         post("/register") {
             try {
                 val user = call.receive<User>()
-
-                // Check if user already exists by email
+                if (user.email.isBlank() || user.full_name.isBlank() || user.password.length < 8) {
+                    call.respond(HttpStatusCode.BadRequest, ApiResponse("Email, name and a password of at least 8 characters are required"))
+                    return@post
+                }
                 if (repository.userExistsByEmail(user.email)) {
                     call.respond(HttpStatusCode.Conflict, ApiResponse("User already exists"))
                     return@post
                 }
 
-                // Hash the password
-                val hashedPassword = passwordEncoder.encode(user.password)
-
-                // Create a new user object with the hashed password
-                val newUser = user.copy(password = hashedPassword, role = "user") // Set role to "user"
+                val newUser = user.copy(
+                    id = null,
+                    password = passwordEncoder.encode(user.password),
+                    role = "user",
+                )
                 repository.createUser(newUser)
-
                 call.respond(HttpStatusCode.Created, ApiResponse("Registered successfully"))
-            } catch (e: Exception) {
-                println("Registration error: ${e.message}")
+            } catch (_: Exception) {
                 call.respond(HttpStatusCode.BadRequest, ApiResponse("Invalid registration data"))
             }
         }
 
-        // Login route
         post("/login") {
             try {
                 val request = call.receive<UserLoginRequest>()
                 val user = repository.getUserByEmail(request.email)
-
-                if (user != null) {
-                    // Verify the entered password against the stored hashed password
-                    val isPasswordValid = passwordEncoder.matches(request.password, user.password)
-
-                    if (isPasswordValid) {
-                        val token = JwtConfig.generateToken(user.email, user.role)
-                        call.respond(mapOf("token" to token))
-                    } else {
-                        call.respond(HttpStatusCode.Unauthorized, "Invalid credentials")
-                    }
-                } else {
+                if (user == null || !passwordEncoder.matches(request.password, user.password)) {
                     call.respond(HttpStatusCode.Unauthorized, "Invalid credentials")
+                    return@post
                 }
-            } catch (e: Exception) {
-                println("Login error: ${e.message}")
+
+                val token = JwtConfig.generateToken(user.email, user.role)
+                call.respond(mapOf("token" to token))
+            } catch (_: Exception) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid login request")
             }
         }
 
         authenticate("auth-jwt") {
             route("/users") {
-                // Get all users
                 get {
-                    val principal = call.principal<JWTPrincipal>()
-                    val role = principal!!.payload.getClaim("role").asString()
-
-                    if (role != "admin") {
-                        call.respond(HttpStatusCode.Forbidden, "Only admin can access this.")
-                        return@get
-                    }
-
-                    val users = repository.getAllUsers()
-                    call.respond(users)
+                    if (!call.requireAdmin()) return@get
+                    call.respond(repository.getAllUsers().map { it.toPublicResponse() })
                 }
 
-                // Get user by ID
                 get("/byId/{userId}") {
+                    if (!call.requireAdmin()) return@get
                     val userId = call.parameters["userId"]?.toIntOrNull()
                     if (userId == null) {
                         call.respond(HttpStatusCode.BadRequest, "Invalid user ID")
@@ -95,11 +78,11 @@ fun Application.configureUserRouting(repository: UserIntRepos) {
                         call.respond(HttpStatusCode.NotFound, "User not found")
                         return@get
                     }
-                    call.respond(user)
+                    call.respond(user.toPublicResponse())
                 }
 
-                // Get user by email
                 get("/byEmail/{email}") {
+                    if (!call.requireAdmin()) return@get
                     val email = call.parameters["email"]
                     if (email.isNullOrBlank()) {
                         call.respond(HttpStatusCode.BadRequest, "Email is required")
@@ -110,45 +93,30 @@ fun Application.configureUserRouting(repository: UserIntRepos) {
                         call.respond(HttpStatusCode.NotFound, "User not found")
                         return@get
                     }
-                    call.respond(user)
+                    call.respond(user.toPublicResponse())
                 }
 
-    //             Create a new user
-//                post {
-//                    try {
-//                        val user = call.receive<User>()
-//                        // Check if email already exists
-//                        if (repository.userExistsByEmail(user.email)) {
-//                            call.respond(HttpStatusCode.Conflict, "User with this email already exists")
-//                            return@post
-//                        }
-//                        repository.createUser(user)
-//                        call.respond(HttpStatusCode.Created, user)
-//                    } catch (e: Exception) {
-//                        println("Error: ${e.message}")
-//                        call.respond(HttpStatusCode.BadRequest, "Invalid user data")
-//                    }
-//                }
-
-    //            post {
-    //                try {
-    //                    val user = call.receive<User>()
-    //                    repository.createUser(user)
-    //                    call.respond(HttpStatusCode.Created)
-    //                } catch (e: Exception) {
-    //                    call.respond(HttpStatusCode.BadRequest, "Invalid user data")
-    //                }
-    //            }
-
-                // Update an existing user
                 put("/{userId}") {
+                    if (!call.requireAdmin()) return@put
                     val userId = call.parameters["userId"]?.toIntOrNull()
                     if (userId == null) {
                         call.respond(HttpStatusCode.BadRequest, "Invalid user ID")
                         return@put
                     }
-                    val user = call.receive<User>()
-                    val updated = repository.updateUser(userId, user)
+                    val update = try {
+                        call.receive<User>()
+                    } catch (_: Exception) {
+                        call.respond(HttpStatusCode.BadRequest, "Invalid user data")
+                        return@put
+                    }
+                    if (update.password.length < 8) {
+                        call.respond(HttpStatusCode.BadRequest, "Password must contain at least 8 characters")
+                        return@put
+                    }
+                    val updated = repository.updateUser(
+                        userId,
+                        update.copy(password = passwordEncoder.encode(update.password)),
+                    )
                     if (updated) {
                         call.respond(HttpStatusCode.OK, "User updated successfully")
                     } else {
@@ -156,16 +124,8 @@ fun Application.configureUserRouting(repository: UserIntRepos) {
                     }
                 }
 
-                // Delete a user by ID
                 delete("/{userId}") {
-                    val principal = call.principal<JWTPrincipal>()
-                    val role = principal!!.payload.getClaim("role").asString()
-
-                    if (role != "admin") {
-                        call.respond(HttpStatusCode.Forbidden, "Only admin can delete users.")
-                        return@delete
-                    }
-
+                    if (!call.requireAdmin()) return@delete
                     val userId = call.parameters["userId"]?.toIntOrNull()
                     if (userId == null) {
                         call.respond(HttpStatusCode.BadRequest, "Invalid user ID")
@@ -181,4 +141,13 @@ fun Application.configureUserRouting(repository: UserIntRepos) {
             }
         }
     }
+}
+
+private suspend fun ApplicationCall.requireAdmin(): Boolean {
+    val role = principal<JWTPrincipal>()?.payload?.getClaim("role")?.asString()
+    if (role != "admin") {
+        respond(HttpStatusCode.Forbidden, "Admin access required")
+        return false
+    }
+    return true
 }
