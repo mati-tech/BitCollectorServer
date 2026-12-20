@@ -6,7 +6,7 @@ import io.ktor.server.auth.jwt.*
 import java.util.*
 
 object JwtConfig {
-    private val secret: String = System.getenv("JWT_SECRET")
+    private val secret: String = (System.getenv("JWT_SECRET") ?: System.getProperty("JWT_SECRET"))
         ?.takeIf { it.length >= 32 }
         ?: error("JWT_SECRET must be set to a random value of at least 32 characters")
 
