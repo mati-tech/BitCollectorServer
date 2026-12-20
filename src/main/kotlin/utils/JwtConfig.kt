@@ -6,10 +6,12 @@ import io.ktor.server.auth.jwt.*
 import java.util.*
 
 object JwtConfig {
-    private const val secret = "my_secret_key_123" // use .env in real projects
+    private val secret: String = System.getenv("JWT_SECRET")
+        ?.takeIf { it.length >= 32 }
+        ?: error("JWT_SECRET must be set to a random value of at least 32 characters")
+
     private const val issuer = "com.mati"
-    private const val validityInMs = 36_000_00 * 10 // 10 hours
-//    private const val validityInMs = 60 // 10 hours
+    private const val validityInMs = 36_000_00 * 10
 
     private val algorithm = Algorithm.HMAC256(secret)
 
