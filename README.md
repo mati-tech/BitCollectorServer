@@ -7,12 +7,13 @@ Kotlin/Ktor REST API for the [BitCollector Android app](https://github.com/mati-
 ## Features
 
 - Account registration with BCrypt password hashing.
-- Login that issues signed JWT bearer tokens.
-- Authenticated position and position-detail routes.
+- Login that verifies the submitted password and issues a signed JWT bearer token.
+- JWT-protected position and position-detail routes.
+- Admin-only user-management routes with password-hash-safe response models.
 - Repository/DAO separation backed by PostgreSQL and JetBrains Exposed.
 - JSON request/response serialization with kotlinx.serialization.
 - Docker image build support.
-- H2 is included as a dependency for local/test use; the application database setup currently expects PostgreSQL.
+- H2 is included as a dependency for local/test use; the application database setup expects PostgreSQL by default.
 
 ## Technology
 
@@ -32,10 +33,11 @@ The server listens on port `8080` by default. The port can be changed with `PORT
 |---|---|---|---|
 | `POST` | `/register` | No | Register an account |
 | `POST` | `/login` | No | Validate credentials and return a JWT |
-| `GET/POST/PUT/DELETE` | `/positions...` | Bearer JWT | Manage user positions |
+| `GET/POST/PUT/DELETE` | `/positions...` | Bearer JWT | Manage positions |
 | `GET/POST/PUT/DELETE` | `/positionDetails...` | Bearer JWT | Manage buy/sell trade details |
+| `GET/PUT/DELETE` | `/users...` | Admin JWT | Manage user records |
 
-The position route group includes lookup by user ID and position ID. The position-detail group includes lookup by position ID and detail ID. Check the route implementations under `src/main/kotlin/routing/` for the exact request models and supported operations.
+The position routes are protected by JWT authentication, but currently do not verify that the authenticated user owns the requested position or position detail. See [docs/security-review.md](docs/security-review.md) before exposing the API.
 
 ### Authentication
 
@@ -53,7 +55,7 @@ Authorization: Bearer <token>
 
 ## Configuration
 
-The application intentionally requires these environment variables; do not put credentials in source files or commit them:
+The application requires these environment variables; do not put credentials in source files or commit them:
 
 | Variable | Required | Description |
 |---|---:|---|
@@ -97,12 +99,6 @@ On Linux, configure the database host/network so the container can reach Postgre
 ./gradlew run
 ```
 
-Build the Docker image:
-
-```bash
-docker build -t bitcollector-server .
-```
-
 ## Project structure
 
 ```text
@@ -121,10 +117,8 @@ src/main/resources/
 └── static/
 ```
 
-## Related project
-
-- [BitCollector Android app](https://github.com/mati-tech/BitCollector)
-
 ## Security
 
-Never commit database credentials or JWT signing keys. Use high-entropy, environment-specific values and rotate any credential or signing key that has previously been committed to a repository. Rotating the JWT secret invalidates tokens signed with the previous key.
+Never commit database credentials or JWT signing keys. The previous database credential and JWT key were committed in repository history; rotate both with their respective providers. Removing them from the current branch does not invalidate historical copies. Rotating the JWT secret invalidates tokens signed with the previous key.
+
+User-management endpoints are admin-only and omit password hashes from responses. However, the position and position-detail route groups currently authenticate callers without enforcing per-user ownership. Do not expose this API to the public internet or treat it as production-ready until ownership checks are implemented and tested. See [docs/security-review.md](docs/security-review.md).
