@@ -3,17 +3,21 @@ package com.mati
 import io.ktor.server.application.*
 import org.jetbrains.exposed.sql.Database
 
+private fun setting(name: String): String? =
+    System.getenv(name) ?: System.getProperty(name)
+
 fun Application.configureDatabases() {
-    val url = System.getenv("DATABASE_URL")
+    val url = setting("DATABASE_URL")
         ?: error("DATABASE_URL must be set before the server starts")
-    val user = System.getenv("DATABASE_USER")
-        ?: error("DATABASE_USER must be set before the server starts")
-    val password = System.getenv("DATABASE_PASSWORD")
-        ?: error("DATABASE_PASSWORD must be set before the server starts")
+    val driver = setting("DATABASE_DRIVER") ?: "org.postgresql.Driver"
+    val user = setting("DATABASE_USER")
+        ?: if (driver == "org.h2.Driver") "sa" else error("DATABASE_USER must be set before the server starts")
+    val password = setting("DATABASE_PASSWORD")
+        ?: if (driver == "org.h2.Driver") "" else error("DATABASE_PASSWORD must be set before the server starts")
 
     Database.connect(
         url = url,
-        driver = "org.postgresql.Driver",
+        driver = driver,
         user = user,
         password = password,
     )
