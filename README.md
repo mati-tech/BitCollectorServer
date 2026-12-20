@@ -74,7 +74,7 @@ export DATABASE_URL="jdbc:postgresql://localhost:5432/bitcollector"
 export DATABASE_USER="bitcollector"
 export DATABASE_PASSWORD="<local-database-password>"
 export JWT_SECRET="<random-secret-at-least-32-characters>"
-./gradlew run
+bash ./gradlew run
 ```
 
 ## Run with Docker Compose
@@ -94,9 +94,9 @@ On Linux, configure the database host/network so the container can reach Postgre
 ## Build and test
 
 ```bash
-./gradlew test
-./gradlew build
-./gradlew run
+bash ./gradlew test
+bash ./gradlew build
+bash ./gradlew run
 ```
 
 ## Project structure
