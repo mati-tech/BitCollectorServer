@@ -1,0 +1,28 @@
+name: Kotlin CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    env:
+      JWT_SECRET: test-only-secret-that-is-at-least-32-characters
+      DATABASE_URL: jdbc:h2:mem:bitcollector-ci;DB_CLOSE_DELAY=-1
+      DATABASE_DRIVER: org.h2.Driver
+      DATABASE_USER: sa
+      DATABASE_PASSWORD: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Compile and run tests
+        run: bash ./gradlew build
